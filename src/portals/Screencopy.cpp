@@ -4,10 +4,12 @@
 #include "../helpers/MiscFunctions.hpp"
 #include "../shared/ImageCopyCapture.hpp"
 #include "../shared/RestoreTokenStore.hpp"
+#include "../shared/ScreencopyPacing.hpp"
 #include "../shared/ScreencopyRestore.hpp"
 
 #include <cerrno>
 #include <cstdlib>
+#include <hyprutils/memory/Casts.hpp>
 #include <hyprutils/memory/SharedPtr.hpp>
 #include <libdrm/drm_fourcc.h>
 #include <pipewire/pipewire.h>
@@ -164,22 +166,23 @@ dbUasv CScreencopyPortal::onSelectSources(sdbus::ObjectPath requestHandle, sdbus
 
     Debug::log(LOG, "[screencopy] SHAREDATA returned selection {}", (int)SHAREDATA.type);
 
+    static auto* const* PFPS = rc<Hyprlang::INT* const*>(g_pPortalManager->m_sConfig.config->getConfigValuePtr("screencopy:max_fps")->getDataStaticPtr());
+
     if (SHAREDATA.type == TYPE_WINDOW && !m_sState.toplevel) {
         Debug::log(ERR, "[screencopy] Requested type window for no toplevel export protocol!");
         SHAREDATA.type = TYPE_INVALID;
-    } else if (SHAREDATA.type == TYPE_WORKSPACE) {
+    } else if (SHAREDATA.type == TYPE_WINDOW)
+        PSESSION->sharingData.framerate = **PFPS > 0 ? std::clamp<Hyprlang::INT>(**PFPS, 1, UINT32_MAX) : 60;
+    else if (SHAREDATA.type == TYPE_WORKSPACE) {
         const auto WORKSPACE = SHAREDATA.workspaceHandle.lock();
         if (!hasWorkspaceCapabilities() || !WORKSPACE || WORKSPACE->m_removed || !WORKSPACE->m_handle)
             SHAREDATA.type = TYPE_INVALID;
 
-        static auto* const* PFPS        = (Hyprlang::INT* const*)g_pPortalManager->m_sConfig.config->getConfigValuePtr("screencopy:max_fps")->getDataStaticPtr();
         PSESSION->sharingData.framerate = **PFPS > 0 ? std::clamp<Hyprlang::INT>(**PFPS, 1, UINT32_MAX) : 60;
     } else if (SHAREDATA.type == TYPE_OUTPUT || SHAREDATA.type == TYPE_GEOMETRY) {
         const auto POUTPUT = g_pPortalManager->getOutputFromName(SHAREDATA.output);
 
         if (POUTPUT) {
-            static auto* const* PFPS = (Hyprlang::INT* const*)g_pPortalManager->m_sConfig.config->getConfigValuePtr("screencopy:max_fps")->getDataStaticPtr();
-
             if (**PFPS <= 0)
                 PSESSION->sharingData.framerate = POUTPUT->refreshRate;
             else
@@ -717,7 +720,7 @@ void CScreencopyPortal::queueNextShareFrame(CScreencopyPortal::SSession* pSessio
 
     pSession->sharingData.frameTimerPending = true;
     const auto GENERATION                   = ++pSession->sharingData.frameTimerGeneration;
-    auto       delay                        = std::clamp(MSTILNEXTREFRESH - 1.0 /* safezone */, 6.0, 1000.0);
+    auto       delay                        = nextFrameDelayMs(pSession->sharingData.framerate, FRAMETOOKMS);
     if (pSession->selection.type == TYPE_WORKSPACE && pSession->sharingData.copyRetries)
         delay = std::max(delay, std::min(1000.0, 50.0 * pSession->sharingData.copyRetries));
     g_pPortalManager->addTimer(std::chrono::milliseconds{sc<int64_t>(delay)}, [session = pSession->self, GENERATION]() {

@@ -80,7 +80,7 @@ if get_option('tests')
   test('xdph-file-chooser-data', file_chooser_data_test)
 
   xdph_tests = executable('xdph_tests',
-    files(['tests/shared/RestoreTokenStore.cpp', 'src/shared/RestoreTokenStore.cpp', 'src/helpers/UUID.cpp']),
+    files(['tests/shared/RestoreTokenStore.cpp', 'tests/shared/ScreencopyPacing.cpp', 'src/shared/RestoreTokenStore.cpp', 'src/shared/ScreencopyPacing.cpp', 'src/helpers/UUID.cpp']),
     include_directories: include_directories('src'),
     dependencies: [dependency('gtest', main: true), dependency('hyprutils'), dependency('uuid')],
   )
