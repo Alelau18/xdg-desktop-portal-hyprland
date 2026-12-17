@@ -11,6 +11,7 @@
 #include "../shared/Session.hpp"
 #include "../dbusDefines.hpp"
 #include <chrono>
+#include <optional>
 
 enum sourceTypes {
     MONITOR = 1,
@@ -141,6 +142,8 @@ class CScreencopyPortal {
 
     SSession*                                                getSession(sdbus::ObjectPath& path);
     bool                                                     startSharing(SSession* pSession);
+
+    std::optional<double>                                    m_minFrameDelayOverride; // ms, from XDPH_MIN_FRAME_DELAY_MS
 
     struct {
         SP<CCZwlrScreencopyManagerV1>                      screencopy      = nullptr;

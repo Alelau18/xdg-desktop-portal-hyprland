@@ -40,3 +40,11 @@ TEST(ScreencopyPacing, waitIsCappedAt1000ms) {
 TEST(ScreencopyPacing, zeroFramerateCountsAsOne) {
     EXPECT_DOUBLE_EQ(nextFrameDelayMs(0, 10.0), nextFrameDelayMs(1, 10.0));
 }
+
+TEST(ScreencopyPacing, overrideReplacesTheMinimum) {
+    EXPECT_DOUBLE_EQ(nextFrameDelayMs(120, 8.34, 2.0), 2.0);
+    EXPECT_DOUBLE_EQ(nextFrameDelayMs(60, 16.68, 4.5), 4.5);
+
+    // a longer wait still wins
+    EXPECT_NEAR(nextFrameDelayMs(30, 2.0, 0.5), 30.333, 0.001);
+}

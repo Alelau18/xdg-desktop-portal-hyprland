@@ -8,11 +8,13 @@
 #include "../shared/ScreencopyRestore.hpp"
 
 #include <cerrno>
+#include <charconv>
 #include <cstdlib>
 #include <hyprutils/memory/Casts.hpp>
 #include <hyprutils/memory/SharedPtr.hpp>
 #include <libdrm/drm_fourcc.h>
 #include <pipewire/pipewire.h>
+#include <string_view>
 #include "ext-image-capture-source-v1.hpp"
 #include "ext-image-copy-capture-v1.hpp"
 #include "hyprland-workspace-image-capture-source-v1.hpp"
@@ -720,7 +722,7 @@ void CScreencopyPortal::queueNextShareFrame(CScreencopyPortal::SSession* pSessio
 
     pSession->sharingData.frameTimerPending = true;
     const auto GENERATION                   = ++pSession->sharingData.frameTimerGeneration;
-    auto       delay                        = nextFrameDelayMs(pSession->sharingData.framerate, FRAMETOOKMS);
+    auto       delay                        = nextFrameDelayMs(pSession->sharingData.framerate, FRAMETOOKMS, m_minFrameDelayOverride);
     if (pSession->selection.type == TYPE_WORKSPACE && pSession->sharingData.copyRetries)
         delay = std::max(delay, std::min(1000.0, 50.0 * pSession->sharingData.copyRetries));
     g_pPortalManager->addTimer(std::chrono::milliseconds{sc<int64_t>(delay)}, [session = pSession->self, GENERATION]() {
@@ -766,6 +768,18 @@ CScreencopyPortal::SSession* CScreencopyPortal::getSession(sdbus::ObjectPath& pa
     return nullptr;
 }
 
+// XDPH_MIN_FRAME_DELAY_MS, a number of ms from 0.5 to 6.0
+static std::optional<double> parseMinFrameDelay(std::string_view text) {
+    double     value = 0;
+    const auto END   = text.data() + text.size();
+    const auto RES   = std::from_chars(text.data(), END, value);
+    // the range check is written so that nan fails it too
+    if (RES.ec != std::errc{} || RES.ptr != END || !(value >= 0.5 && value <= 6.0))
+        return std::nullopt;
+
+    return value;
+}
+
 CScreencopyPortal::CScreencopyPortal(SP<CCZwlrScreencopyManagerV1> mgr) {
     m_pRestoreTokens = Hyprutils::Memory::makeUnique<CRestoreTokenStore>();
     if (!m_pRestoreTokens->persistentAvailable())
@@ -791,6 +805,17 @@ CScreencopyPortal::CScreencopyPortal(SP<CCZwlrScreencopyManagerV1> mgr) {
 
     m_sState.screencopy = mgr;
     m_pPipewire         = std::make_unique<CPipewireConnection>();
+
+    if (const auto ENV = std::getenv("XDPH_MIN_FRAME_DELAY_MS"); ENV) {
+        m_minFrameDelayOverride = parseMinFrameDelay(ENV);
+        if (!m_minFrameDelayOverride)
+            Debug::log(WARN, "[screencopy] ignoring XDPH_MIN_FRAME_DELAY_MS \"{}\", expected a number of ms from 0.5 to 6.0", ENV);
+    }
+
+    if (m_minFrameDelayOverride)
+        Debug::log(INFO, "[screencopy] minimum frame delay {}ms (XDPH_MIN_FRAME_DELAY_MS)", *m_minFrameDelayOverride);
+    else
+        Debug::log(INFO, "[screencopy] minimum frame delay min(6, 500 / framerate)ms (default)");
 
     Debug::log(LOG, "[screencopy] init successful");
 }
